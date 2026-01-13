@@ -11,6 +11,7 @@ $ python .\manage.py test testapp.tests
 
 <details>
   <summary>Test results</summary>
+
 ```bash
 Found 4 test(s).
 Creating test database for alias 'default'...
@@ -127,3 +128,7 @@ python manage.py migrate
 python manage.py test
 # 2 tests will fail and 2 will pass
 ```
+
+## TLDR
+
+Use `order_by('..')` when you are using `select_for_update()` to prevent deadlocks.

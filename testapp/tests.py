@@ -20,6 +20,7 @@ import warnings
 THREADS_COUNT = 10
 ITERATIONS_COUNT = 20
 
+
 class TestBase(TransactionTestCase):
 
     def setUp(self):
@@ -53,7 +54,6 @@ class TestBase(TransactionTestCase):
             # Small delay to stagger thread starts
             time.sleep(0.01)
 
-        # Wait for all threads to complete
         for thread in threads:
             thread.join()
 
