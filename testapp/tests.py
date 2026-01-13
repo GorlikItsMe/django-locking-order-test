@@ -16,50 +16,20 @@ import time
 import warnings
 
 
-def setup():
-    """Create test data."""
-    for i in range(20):
-        Group.objects.get_or_create(name="test_27193_%i" % i)
-
-
-def test_without_order_by():
-    """
-    Test WITHOUT order_by - this may cause deadlocks when run concurrently.
-    """
-    for _ in range(20):
-        with transaction.atomic():
-            Group.objects.filter(
-                id__in=Group.objects.filter(
-                    name__startswith="test_27193"
-                ).select_for_update()
-            ).update(name=F("name"))
-
-
-def test_with_order_by():
-    """
-    Test WITH order_by - this should prevent deadlocks when run concurrently.
-    Note: Using [1:] slice to prevent Django from clearing the order_by.
-    """
-    for _ in range(20):
-        with transaction.atomic():
-            Group.objects.filter(
-                id__in=Group.objects.filter(name__startswith="test_27193")
-                .select_for_update()
-                .order_by("id")
-            ).update(name=F("name"))
-
+# Increate THREADS_COUNT or ITERATIONS_COUNT if tests dont work for you
+THREADS_COUNT = 10
+ITERATIONS_COUNT = 20
 
 class TestBase(TransactionTestCase):
 
     def setUp(self):
-        """Set up test data."""
-        setup()
+        for i in range(ITERATIONS_COUNT):
+            Group.objects.get_or_create(name="test_27193_%i" % i)
 
     def tearDown(self):
-        """Clean up test data."""
         Group.objects.filter(name__startswith="test_27193").delete()
 
-    def run_parallel(self, func, num_threads=20):
+    def run_parallel(self, func, num_threads=THREADS_COUNT):
         """Run a function in parallel using multiple threads."""
         threads = []
         errors = []
@@ -90,7 +60,7 @@ class TestBase(TransactionTestCase):
         # Close all connections after threads complete
         connections.close_all()
         return errors
-    
+
     def print_errors(self, errors):
         if errors:
             print(f"Errors occurred (possibly deadlocks): {len(errors)}")
@@ -113,13 +83,15 @@ class FailingTests(TestBase):
             """
             Test WITHOUT order_by - this may cause deadlocks when run concurrently.
             """
-            for _ in range(20):
+            for _ in range(ITERATIONS_COUNT):
                 with transaction.atomic():
                     Group.objects.filter(
-                        id__in=Group.objects.filter(name__startswith="test_27193").select_for_update()
+                        id__in=Group.objects.filter(
+                            name__startswith="test_27193"
+                        ).select_for_update()
                     ).update(name=F("name"))
 
-        errors = self.run_parallel(query_without_order_by, num_threads=10)
+        errors = self.run_parallel(query_without_order_by)
         self.print_errors(errors)
         self.assertEqual(
             len(errors), 0, "Got errors when running test_without_order_by_parallel"
@@ -129,15 +101,15 @@ class FailingTests(TestBase):
     def test_without_order_by_parallel2(self):
 
         def query_without_order_by2():
-            for _ in range(20):
+            for _ in range(ITERATIONS_COUNT):
                 qs = Group.objects.filter(name__startswith="test_27193")
                 with transaction.atomic():
                     for obj in qs.select_for_update():
-                        sleep(0.01) # Simulate some work
+                        sleep(0.01)  # Simulate some work
                         obj.name = F("name")
                         obj.save()
 
-        errors = self.run_parallel(query_without_order_by2, num_threads=10)
+        errors = self.run_parallel(query_without_order_by2)
         self.print_errors(errors)
         self.assertEqual(
             len(errors), 0, "Got errors when running test_without_order_by_parallel"
@@ -151,7 +123,20 @@ class WorkingTests(TestBase):
         """
         Test WITH order_by in parallel - should prevent deadlocks.
         """
-        errors = self.run_parallel(test_with_order_by, num_threads=10)
+
+        def test_with_order_by():
+            """
+            Test WITH order_by - this should prevent deadlocks when run concurrently.
+            """
+            for _ in range(ITERATIONS_COUNT):
+                with transaction.atomic():
+                    Group.objects.filter(
+                        id__in=Group.objects.filter(name__startswith="test_27193")
+                        .select_for_update()
+                        .order_by("id")
+                    ).update(name=F("name"))
+
+        errors = self.run_parallel(test_with_order_by)
         # With order_by, deadlocks should be prevented
         self.assertEqual(
             len(errors),
@@ -162,15 +147,15 @@ class WorkingTests(TestBase):
     def test_with_order_by_parallel2(self):
 
         def query_without_order_by2():
-            for _ in range(20):
+            for _ in range(ITERATIONS_COUNT):
                 qs = Group.objects.filter(name__startswith="test_27193")
                 with transaction.atomic():
                     for obj in qs.select_for_update().order_by("id"):
-                        sleep(0.01) # Simulate some work
+                        sleep(0.01)  # Simulate some work
                         obj.name = F("name")
                         obj.save()
 
-        errors = self.run_parallel(query_without_order_by2, num_threads=10)
+        errors = self.run_parallel(query_without_order_by2)
         self.assertEqual(
             len(errors),
             0,
